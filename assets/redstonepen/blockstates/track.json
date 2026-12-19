@@ -104,6 +104,51 @@
     },
     "bend=south_west_east": {
       "model": "redstonepen:block/track_south_west_east"
+    },
+    "bend=down_up_north_south": {
+      "model": "redstonepen:block/track_down_up_north_south"
+    },
+    "bend=down_up_north_west": {
+      "model": "redstonepen:block/track_down_up_north_west"
+    },
+    "bend=down_up_north_east": {
+      "model": "redstonepen:block/track_down_up_north_east"
+    },
+    "bend=down_up_south_west": {
+      "model": "redstonepen:block/track_down_up_south_west"
+    },
+    "bend=down_up_south_east": {
+      "model": "redstonepen:block/track_down_up_south_east"
+    },
+    "bend=down_up_west_east": {
+      "model": "redstonepen:block/track_down_up_west_east"
+    },
+    "bend=down_north_south_west": {
+      "model": "redstonepen:block/track_down_north_south_west"
+    },
+    "bend=down_north_south_east": {
+      "model": "redstonepen:block/track_down_north_south_east"
+    },
+    "bend=down_north_west_east": {
+      "model": "redstonepen:block/track_down_north_west_east"
+    },
+    "bend=down_south_west_east": {
+      "model": "redstonepen:block/track_down_south_west_east"
+    },
+    "bend=up_north_south_west": {
+      "model": "redstonepen:block/track_up_north_south_west"
+    },
+    "bend=up_north_south_east": {
+      "model": "redstonepen:block/track_up_north_south_east"
+    },
+    "bend=up_north_west_east": {
+      "model": "redstonepen:block/track_up_north_west_east"
+    },
+    "bend=up_south_west_east": {
+      "model": "redstonepen:block/track_up_south_west_east"
+    },
+    "bend=north_south_west_east": {
+      "model": "redstonepen:block/track_north_south_west_east"
     }
   }
 }

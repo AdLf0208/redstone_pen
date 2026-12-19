@@ -8,5 +8,7 @@
   "block.redstonepen.inverted_relay": "Redstone Inverted Relay",
   "block.redstonepen.pulse_relay": "Redstone Pulse Relay",
   "block.redstonepen.bistable_relay": "Redstone Bistable Relay",
-  "item.redstonepen.pen": "Redstone Pen"
+  "item.redstonepen.pen": "Redstone Pen",
+  "item.redstonepen.quill": "Redstone Quill",
+  "block.redstonepen.bridge_relay": "Bridging Redstone Relay"
 }

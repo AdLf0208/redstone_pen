@@ -1,4 +1,4 @@
-//! Redstone Pen for Horizon — the pen, the two-or-three-arm track and the four relays.
+//! Redstone Pen for Horizon — the pen, the two-or-three-arm track, the four relays and the bridge.
 //!
 //! Ported from Redstone Pen 1.11.42 (stfwi/redstonepen, MIT); `notes.md` records the behaviour
 //! read from the upstream repository, the hook map, the gaps and the migration to the SDK
@@ -16,8 +16,9 @@ pub mod runtime;
 mod support;
 
 use mod_api::{
-    self, BlockChangedEvent, Hooks, HostSide, LevelHost, LevelTickPostEvent, Registrar,
-    RegistrationContext,
+    self, BlockChangedEvent, Command, CommandInvocation, Flow, Hooks, HostSide,
+    LeftClickBlockEvent, LevelHost, LevelTickPostEvent, RegisterCommandsEvent, Registrar,
+    RegistrationContext, RunModCommandEvent, ServerHost, Text,
 };
 
 #[derive(Default)]
@@ -34,6 +35,39 @@ impl Hooks for Mod {
     /// relays beside it. A state write of this port is swallowed by its own sentinel.
     fn block_changed(&self, level: &dyn LevelHost, event: &mut BlockChangedEvent) {
         support::block_changed(level, event);
+    }
+
+    /// A left click on a block: a pen in the acting hand removes a track or a vanilla wire
+    /// and refuses the dig; any other held item leaves the dig to the game.
+    fn left_click_block(&self, host: &mut dyn ServerHost, event: &mut LeftClickBlockEvent) -> Flow {
+        support::left_click(host, event)
+    }
+
+    /// `/redstonepen probe <x> <y> <z>`: what a track or relay at that position reads from each of
+    /// its faces — the neighbour, the game's two signal answers and the value this port uses. A
+    /// read-only diagnostic (upstream's gauge, which this slice does not carry): it changes no
+    /// state and needs no permission, so an admin can see why a line does not decay.
+    fn register_commands(&self, _: &mut dyn ServerHost, event: &mut RegisterCommandsEvent<'_>) {
+        event
+            .commands
+            .push(Command::new("redstonepen probe <pos:block_pos>"));
+    }
+
+    fn run_mod_command(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut RunModCommandEvent<'_>,
+    ) -> Flow {
+        let command: &CommandInvocation = event.command;
+        if command.literals.first().map(String::as_str) != Some("redstonepen") {
+            return Flow::Continue;
+        }
+        let Some(mod_api::CommandArgumentValue::BlockPos(pos)) = command.argument("pos") else {
+            return Flow::Continue;
+        };
+        let line = support::probe_line(host, *pos);
+        let _ = host.commands().feedback(Text::literal(line));
+        Flow::Cancel
     }
 
     /// End of the level tick: apply the queued delayed relay writes, the relays and the track
