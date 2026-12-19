@@ -7,7 +7,7 @@ Upstream: [stfwi/redstonepen](https://github.com/stfwi/redstonepen) — licence 
 | | |
 |---|---|
 | Upstream mod | Redstone Pen ([source](https://github.com/stfwi/redstonepen)) |
-| Ported to | Horizon 0b14f8a, Minecraft Java 26.3, mod API `0.2` |
+| Ported to | Horizon 7ec3f5b, Minecraft Java 26.3, mod API `0.2` |
 | Package | `redstonepen.hmod` (install it with the Horizon launcher) |
 | Licence | **MIT** — the upstream mod's licence; see [Licence and credit](#licence-and-credit) |
 
@@ -17,6 +17,8 @@ Upstream: [stfwi/redstonepen](https://github.com/stfwi/redstonepen) — licence 
 - two **opposite** arms are a straight track, two **perpendicular** arms are a
 - the pen draws a straight track on the clicked face, extends the clicked arm,
 - slice 2 adds the **inverted, pulse and bistable relays** (separate blocks,
+- a **comparator** reads a track's net power on any face through the pin's `has_analog_output`/`analog_output` hooks; the relays keep upstream's explicit no-analog-output answer and stay readable on their own `block_signal` face. The other direction is read too: a track, relay or bridge beside a comparator's output side takes the comparator's computed output as a source, queried the way vanilla queries a neighbour (so a comparator pointing away feeds nothing).
+- **the quill** is the second pen item (upstream registers both from one class): the same draw/erase gestures with no maximum durability, so a draw pays one redstone dust from the inventory instead of the pen's wear, and with no dust the draw is refused (0.2.14).
 - **The signal read is the engine's `getSignal`.** 0.1.0 rebuilt "what does this block give
 - **The sneak is the acting player's own flag.** 0.1.0 read the local key state
 - **The pen's click is the item's moment, not the block's.** 0.1.0's global `use_item_on` saw
@@ -28,7 +30,7 @@ Upstream: [stfwi/redstonepen](https://github.com/stfwi/redstonepen) — licence 
 - **Corner/T collision box:** the state's `axis` follows the first arm and the
 - **Pen gestures:** an arm click extends; a side click bends a track with
 - **Relay scope:** plain, inverted, pulse and bistable relays are carried;
-- **Pen economy:** the pen does not consume redstone or wear (upstream's
+- **Pen economy:** the pen item carries upstream's durability: `max_damage` 256, one point spent per drawn segment, and the pen breaks (leaves the hand) at its maximum while the draw still lands (0.2.9); erasing a track hands its material back - the pen's damage is repaired first and the surplus becomes redstone dust (upstream's `pushRedstone`, 0.2.12); a left click with the pen removes a track (the same return) or a vanilla wire (one dust) and refuses any other dig, so the clicked block stays (upstream's `attack`, 0.2.13). The quill pays from the inventory's dust instead of wearing (it has no maximum, 0.2.14).
 - **Support rule:** a track does not require or lose its supporting face; the
 - **No custom renderer/particles/overlay:** vanilla redstone-block textures as
 - **Content recipes:** the pen recipe is simplified from the custom extended
