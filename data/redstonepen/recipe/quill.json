@@ -1,0 +1,18 @@
+{
+  "ingredients": [
+    "minecraft:redstone",
+    "minecraft:redstone",
+    "minecraft:redstone",
+    "minecraft:redstone",
+    "minecraft:redstone",
+    "minecraft:redstone",
+    "minecraft:redstone",
+    "minecraft:redstone",
+    "minecraft:feather"
+  ],
+  "result": {
+    "id": "redstonepen:quill",
+    "count": 1
+  },
+  "type": "minecraft:crafting_shapeless"
+}

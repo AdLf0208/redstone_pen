@@ -3,9 +3,11 @@
   "icon": "redstonepen:pen",
   "items": [
     "redstonepen:pen",
+    "redstonepen:quill",
     "redstonepen:relay",
     "redstonepen:inverted_relay",
     "redstonepen:pulse_relay",
-    "redstonepen:bistable_relay"
+    "redstonepen:bistable_relay",
+    "redstonepen:bridge_relay"
   ]
 }
