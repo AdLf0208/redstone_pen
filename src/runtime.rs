@@ -1813,6 +1813,26 @@ pub fn advancement_files() -> [(&'static str, &'static str); 3] {
     ADVANCEMENT_FILES
 }
 
+/// The basic gauge's `power` state from the game's strongest neighbour signal
+/// (`BasicGauge.java:66,73,82`, `Level.getBestNeighborSignal`), clamped to the
+/// declared `0..=15` range. The gauge is a display: it does not answer a
+/// `block_signal` query, so a track beside it reads its own power, not the
+/// gauge's.
+#[must_use]
+pub fn gauge_power(best_neighbor_signal: i32) -> u8 {
+    best_neighbor_signal.clamp(0, 15) as u8
+}
+
+/// The state update a gauge makes when its neighbour signal changes: `None`
+/// when its `power` already matches (`BasicGauge.java:74`), otherwise the
+/// clamped new value (`:75`, `:82`). Keeping the decision pure lets the unit
+/// test pin both the clamping and the no-write case.
+#[must_use]
+pub fn gauge_next(current: u8, best_neighbor_signal: i32) -> Option<u8> {
+    let next = gauge_power(best_neighbor_signal);
+    if next == current { None } else { Some(next) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3622,5 +3642,24 @@ mod tests {
         assert!(display.contains(&format!("{title}.desc")));
         assert!(display.contains("redstonepen:pen"));
         assert!(display.contains("redstonepen:quill"));
+    }
+
+    /// The basic gauge displays the strongest neighbour signal (upstream's
+    /// `Level.getBestNeighborSignal`, `BasicGauge.java:66,73,82`) in its
+    /// `power` state 0..15, and only rewrites the state when that value changes
+    /// (`:74`). The gauge is a display, not a source: it has no signal answer.
+    #[test]
+    fn a_gauge_reads_the_best_neighbor_signal_and_only_writes_on_change() {
+        assert_eq!(gauge_power(15), 15);
+        assert_eq!(gauge_power(9), 9);
+        assert_eq!(gauge_power(0), 0);
+        assert_eq!(gauge_power(-3), 0, "clamp below zero");
+        assert_eq!(gauge_power(99), 15, "clamp above fifteen");
+        assert_eq!(gauge_next(0, 15), Some(15));
+        assert_eq!(gauge_next(15, 15), None, "an equal signal writes nothing");
+        assert_eq!(gauge_next(15, 9), Some(9));
+        assert_eq!(gauge_next(9, 9), None);
+        assert_eq!(gauge_next(9, 0), Some(0));
+        assert_eq!(gauge_next(0, -1), None);
     }
 }

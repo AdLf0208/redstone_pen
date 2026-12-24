@@ -6,6 +6,7 @@
     "redstonepen:inverted_relay",
     "redstonepen:pulse_relay",
     "redstonepen:bistable_relay",
-    "redstonepen:bridge_relay"
+    "redstonepen:bridge_relay",
+    "redstonepen:basic_gauge"
   ]
 }

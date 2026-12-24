@@ -5539,3 +5539,231 @@ neighbour signal changes, `isRedstoneConductor` false, light level 3) and check 
 gauge beside a redstone block and a decayed track line reads `power=15` and `power=9`
 (`ctl block`), a dark gauge reads `power=0`, a track beside it reads its power, and a
 `SELFTEST_GAUGE=1` run inverts the 15 expectation so it exits 1.
+
+## Slice 32 (0.2.27): the basic gauge
+
+**Class / tier:** `content` / `logic` (ledger). Approach from the pin's
+`docs/modpacks.md`: carry-over for the content (one block definition, 16 power
+variants and 17 MIT textures/models, loot, recipe, tag, creative-tab and lang
+entries) plus one agent change for the behaviour (the `power` state seeded at
+placement and re-solved on neighbour changes). No client or server half.
+Licence unchanged (MIT, rank 0; published under the same entry).
+
+Pin: `ee172b7b26ebc080a62d0914363e5e3c4de68c84` + mixins
+`4b21053b491513f3991272cca1898e39889de06c`, launcher 0.2.123, game 26.4.1.
+The manifest already named this pin, so no re-cut ran; the version moved only
+with the product change (`0.2.26` is on `main`, PR #3934 merged).
+
+### Gate (quoted)
+
+- Scoped goal: the notes tail at gate (`## Next slice` after 0.2.26): the basic
+  gauge (`basic_gauge`, upstream `BasicGauge.java`), from `Gaps and deviations`
+  10. It is **not pin-gated**: `LevelHost::try_best_neighbor_signal`,
+  `LevelTicksHost::best_neighbor_signal`, `LevelRef::best_neighbor_signal`,
+  `LevelHost::state_with_property` and the `state_for_placement` /
+  `neighbor_changed` hooks are all stamped at `ee172b7`.
+- `python3 var/autopilot/licence-gate.py redstonepen` ->
+  `redstonepen: MIT  status=ported -> dispatchable`, exit 0.
+- `python3 var/autopilot/dispatch-gate.py redstonepen` ->
+  `redstonepen: licence -> MIT: ok` /
+  `redstonepen: registry -> OURS on main (status=ported): publish an Update, never an Add`,
+  exit 0.
+- Merge state at the gate: `gh pr list --state open --search "redstonepen in:title"`
+  -> `[]`; `main`'s newest record is `0.2.26` (PR #3934, `4daa646c…a6a89`),
+  and the delivered package is the same `0.2.26`. So **`0.2.27` is unused**.
+- Upstream re-read at the gate (`BasicGauge.java:38-93`): `POWER = BlockStateProperties.POWER`
+  0..15; `getStateForPlacement` sets `getBestNeighborSignal(clickedPos)`;
+  `neighborChanged` and `updateShape` rewrite `POWER` only when it differs;
+  `isRedstoneConductor` false, light level 3, full block shape, no
+  `getSignal` override (a display, not a source), `canConnectRedstone` true.
+  `ModContent.java:99-103` registers `basic_gauge` with `CFG_TRANSLUCENT`,
+  hardness 0.3, copper sound.
+
+### What changed
+
+- `src/runtime.rs`: `gauge_power(best_neighbor_signal)` and
+  `gauge_next(current, best_neighbor_signal)` - clamp to 0..=15 and return
+  `None` when the current power already matches (`BasicGauge.java:74`). One
+  test, `a_gauge_reads_the_best_neighbor_signal_and_only_writes_on_change`,
+  written and run RED first.
+- `src/support.rs`: `GAUGE_BLOCK`/`GAUGE_KEY`, `GaugePart`
+  (`state_for_placement` seeds `power` from `try_best_neighbor_signal`,
+  `neighbor_changed` queues the gauge), `State.gauges`, `mark_gauge`,
+  `solve_gauges` at `level_tick_post` (the pin's `neighbor_changed` host is
+  read-only, so the rewrite lands on the next level tick), and queueing from
+  `block_changed`/`mark_around`/`mark_around_at`.
+- Content: `data/redstonepen/horizon/block/basic_gauge.json` (template
+  `minecraft:glass`, `redstone_conductor: false`, `light: 3`, `hardness: 0.3`,
+  `sounds: "minecraft:copper_block"`, full outline, empty collision, `power`
+  0..15); upstream's MIT `basic_gauge_abstract.json`, 16 `basic_gauge_pN.json`
+  models and 17 gauge textures carried verbatim; 16-variant blockstate, item
+  definition/model, loot (self-drop), shaped recipe (`GGG`/`GRG`/`GGG` -> 3),
+  pickaxe tag, creative-tab entry and lang key.
+- Harness `tools/e2e.sh` + `tools/craft_check.py`: the gauge phase (15 beside a
+  redstone block, 9 beside a decayed track line, 0 in the dark, 0 on the
+  adjacent track proving no feedback, following a removed source back to 0,
+  16 accepted states and `power=16` refused, `basic-gauge.png`), the tag
+  assertion `TAG_GAUGE`, the gauge recipe craft (3 gauges, `recipe-gauge.png`),
+  `SELFTEST_GAUGE=1` (`SELFTEST=1` is now its alias), header and PASS line.
+- Version `0.2.27` (`horizon-mod.toml`, `Cargo.toml`); `CONTENT.md` describes
+  the new files. `README.md` is unchanged (it is packed from the branch's
+  `main` by the hosted workflow).
+
+### Upstream defects fixed
+
+The port's track declared template `minecraft:basalt`, a full cube that
+inherits `redstone_conductor: true`, while upstream's thin dynamic-shape track
+is **not** a redstone conductor (`RedstoneTrack.java`: `noCollission()`,
+`instabreak()`, `dynamicShape()`, no `isRedstoneConductor` override). In game
+this made the engine's `getBestNeighborSignal` read a conducted-in value
+through a track: a gauge beside a 9-power track read `10` (the previous
+cell's power) at runs 51679788817 and 51681975953. Minimal fix:
+`"redstone_conductor": false` in
+`data/redstonepen/horizon/block/track.json`'s `properties`, matching upstream.
+A user now sees a gauge beside a 9-power track read `9`, not `10`, and a track
+no longer passes conducted power through itself; every earlier signal phase
+stayed green in the same run.
+
+### Recording deviations
+
+- A gauge placed on a non-arm side of a track reads the engine's
+  `best_neighbor_signal` on that cell. With tracks now non-conductors, that
+  reads `0` on a straight track's non-arm side, matching upstream's arm rule;
+  the harness therefore places the decayed-line gauge on the line's east arm
+  (`10,64,70`), where the track answers `9`.
+- Upstream rewrites `POWER` immediately in `neighborChanged`/`updateShape`;
+  the pin's `neighbor_changed` host is read-only, so the queued rewrite lands
+  on the next level tick. The gauge's `state_for_placement` still seeds
+  `power` immediately.
+
+### Per-part verdicts
+
+| Part | Verdict |
+|---|---|
+| the gauge's `power` decision (clamp 0..=15, no unchanged write) | tested (unit; e2e 15/9/0 and following a removed source) |
+| placement seeds `power` from `best_neighbor_signal` | tested (e2e `3,64,68: redstonepen:basic_gauge[power=15]` beside a redstone block) |
+| the gauge follows neighbour changes | tested (e2e line removal: `power=9` -> `power=0` on the next ticks) |
+| the gauge is a display, not a source | tested (e2e track `4,64,68` beside the 15-power gauge stays `power=0`) |
+| all 16 declared gauge states accepted, `power=16` refused | tested (e2e sweep) |
+| upstream's gauge model/textures and shaped recipe | tested (e2e `basic gauge -> 3 redstonepen:basic_gauge`, grid consumed) |
+| `#minecraft:mineable/pickaxe` membership | tested (`TAG_GAUGE` in the tag phase) |
+
+### Re-cut verdict
+
+None. The manifest already named `ee172b7`/`4b21053b`/26.4.1; only the version
+moved (`0.2.26` is on `main`).
+
+### TDD (red first, hosted)
+
+- **RED:** hosted run **51667987027** (head `c18cdab`, the `0.2.27` manifest
+  plus the new unit test): fmt `EXIT:0`, unit `EXIT:101` with 11 x
+  `error[E0425]: cannot find function gauge_power / gauge_next in this scope`;
+  the e2e job skipped by the `needs: ladder` gate. Mirror:
+  `ports/_shared/evidence/github-actions-probes/redstonepen/run-51667987027/`.
+- Intermediate runs, each a measured gap (kept for the record):
+  **51669541967** (fmt diffs on three new blocks), **51670485543** (const
+  `i32::clamp` and `BlockState::with` `Result` vs `Option`), **51671532949**
+  (`redstone_conductor`/`occludes` belong in `properties` / are not a top-level
+  content field), **51673355693** (the gauge recipe's `key` used
+  `{"item": ...}` objects; this content schema wants bare item id strings),
+  **51676631635** (explicit hotbar placement gave a correct parsed grid but
+  confirmed the recipe key format), **51679788817** and **51681975953** (the
+  gauge read conducted `10` beside a 9-power track, fixed by
+  `redstone_conductor: false` on the track).
+- **GREEN:** hosted run **51684558294** (head `96b8e80`), the exact bytes in
+  this tree.
+
+### Hosted evidence (Tier G primary, GH backend)
+
+Run **51684558294** on `AdLf0208/redstone_pen@test/github-actions-redstonepen`
+(sha `96b8e80d18d022af4122ffa857c89990b6245fa5`), push-triggered by
+`gh-slice.sh prepare` after a dispatch admission refusal on the queue backlog
+(`ROUTE_DECISION backend=github kind=full runner_label=ubuntu-24.04`,
+`ROUTE_ADMISSION backend=github allowed=no reason=queue-backlog`). Both jobs
+succeeded (`ladder`, `e2e`) on GitHub-hosted `ubuntu-24.04`.
+
+| Check | Result (run 51684558294) |
+|---|---|
+| fmt | `EXIT:0` |
+| unit | **92 passed**, 0 failed, `EXIT:0` (91 baseline + 1 gauge) |
+| clippy `-D warnings` | `EXIT:0`, 0 warnings |
+| package build (in-workflow, twice) | `BUILD1_SHA256 = BUILD2_SHA256 = 3b31f0e2…24d4`, `BUILD_CMP=identical`, `EXIT:0` |
+| package check / fits | `redstonepen 0.2.27 (native-mod, format native-1/ee172b7…/4b21053b…, for 26.4.1)`, `CHECK_EXIT=0`; `ee172b7  made for`, `FITS_EXIT=0` |
+| native build | `EXIT:0` |
+| e2e | `PASS` + `EXIT:0`; gauge 15 beside a redstone block, 9 beside the decayed track line, 0 in the dark, 0 on the adjacent track, 9 -> 0 after removing the source, 16 states accepted, and `TAG_GAUGE` plus the 3-gauge recipe craft; every earlier family stays green |
+| inverted SELFTEST leg | `SELFTEST_GAUGE: expecting the redstone-block gauge to stay dark (selftest, must fail)` -> `FAIL: expected state at 3,64,68 to contain power=0, got 'redstonepen:basic_gauge[power=15]'` -> `EXIT:1` |
+| screenshots | `SHOT_GATE=PASS`, 9 PNG frames captured in the default leg |
+
+Visual: screenshots read-open 9 frame(s), sha256 3128236ab935045db3c385b523d3804b19ff3070577b392f1fc311ba2d25191c, ba45fe6c6eae8580776d00f46f02747dc8767167440fa59fce36a3735db711ac, af3e29d10cab442c0bda55c4865251bad68c63b0d769b07fb6c697f38916b03e, b2a226feac1b6578ecf3823ed34f0e1f234b744c0befc8710ac90f0c03007867, d66a09fdd314729f8e74a600e9b220f3a9548bd67f1eb190e3aefc6e101b97e4, bf1c0fb26d74fed1248851d2b08f107e0c5d13bd7a828f869f90484e74ae7eda, 2a18c2655f0146f42aade4cdaa054791cedb5d314f2efaf5b65e5c5c60a43ae1, b93748168ba32efbe1a3e5618e06b3a5f2856bbfc1d750a07cd593fc5f8d6603, 1f017d0553302ac9e688dcf7967215381194ba693181f45b157c028e48717c3e, verdict recorded, PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full runner_label=ubuntu-24.04; dispatch admission-refused on queue backlog, push-triggered run 51684558294 executed it); single backend: no other backend tried
+
+The nine frames (from `e2e-shots-51684558294`, read-open and then deleted):
+`recipe-gauge.png` shows the 3 carried basic gauges in the crafting result
+slot and the "New Recipe(s) Unlocked!" toast; `basic-gauge.png` is a rendered
+survival scene at the later rig position, not the gauge itself (the camera
+move before it failed silently, so no gauge-pixel claim is made); the other
+seven agree with the parsed comparator, empty-hand, explosion (`TAG_GAUGE`),
+one-arm stub, pen and repair readbacks. Verdict text at
+`ports/_shared/evidence/redstonepen/visual-0.2.27.txt`; hashes stay in
+`shots-51684558294/shots-manifest.txt`.
+
+### Binding (offline cross-check; no hosted model-states export)
+
+`python3 tools/check_binding.py --offline` -> `PASS: every state binds`: track
+2592 states/56 variants/0 unbound, relay 12/12/0, inverted 12/12/0, pulse
+24/24/0, bistable 24/24/0, bridge 768/384/0, **basic_gauge 16/16/0**, no
+missing models.
+
+### Delivered package (0.2.27)
+
+`redstonepen.hmod` **141,022 B**, sha256
+`3b31f0e26579ff3b66ba4903866b5176c8ca0306d1d5e6a2a0e8afa2fc1724d4`,
+version inside `0.2.27`, pin `ee172b7…`/`4b21053b…`, game 26.4.1, 148 entries;
+built **twice** by the hosted workflow and deployed by `gh-slice.sh mirror`
+from the `hmod-package-51684558294` artifact
+(`BUILD1_SHA256 = BUILD2_SHA256 = PACKAGE_SHA256`, `BUILD_CMP=identical`,
+`CHECK_EXIT=0`, `FITS_EXIT=0` in `package-manifest.txt`);
+`verify-sdk-package.py redstonepen` -> 1/1.
+
+### Coverage
+
+| jar family | Status |
+|---|---|
+| basic gauge (`BasicGauge.java`): `power` 0..15, placement seed, neighbour re-solve, display not source | tested (unit + gauge phase, run 51684558294) |
+| basic gauge: carried MIT models, textures, loot, shaped recipe and pickaxe tag | tested (recipe craft, `TAG_GAUGE` and 16-state sweep) |
+| track `redstone_conductor: false` (upstream's thin non-conducting track) | tested (gauge reads 9 beside a 9-power track; all earlier signal phases green) |
+| every earlier family (pen, shapes, relays incl. bridge, support + exceptions, states, recipes, loot, tags, comparator, wear, return, attack, quill, repair, advancements, empty hand, stub, draw cost, drop count, explosion drop) | tested (same run, unchanged phases) |
+| multiple wire segments per face / per-face element narrowing | not expressible in one block state (unchanged reduction) |
+| control box, basic lever, buttons, remote, RCA bridge, coloured tracks, track bundles | not ported (`Gaps and deviations` 10; next slice) |
+| custom renderer / particles / HUD overlay | not ported (vanilla placeholder models; unchanged) |
+
+### Changelog (0.2.27)
+
+The basic gauge is carried: it shows the strongest neighbouring signal in its
+`power` state 0..15, seeded at placement and re-solved on neighbour changes,
+with upstream's 16 power textures, shaped recipe, loot and pickaxe tag. It is
+a display, not a signal source. The track's block definition now sets
+`redstone_conductor: false` like upstream's thin track, so the engine's
+neighbour signal read no longer conducts the previous cell's power through a
+track (a gauge beside a 9-power track reads 9, not 10). Every earlier family
+is unchanged.
+
+Skills: superpowers/using-superpowers, writing-plans, test-driven-development, systematic-debugging, verification-before-completion; BeautifulRust/rust-best-practices
+
+## Next slice
+
+Family: **the basic lever** (`basic_lever`, upstream `BasicLever.java:41-71`),
+the next unported block family from `Gaps and deviations` 10 ("Out of scope:
+control box, gauge, lever, buttons, remote, RCA bridge, coloured tracks, track
+bundles"). Why it fits `logic`: upstream's `BasicLeverBlock` extends vanilla's
+`LeverBlock` and its empty-hand `useWithoutItem` cycles `POWERED` and notifies
+its own and the connected block's neighbours; the pin already stamps
+`BlockPart::use_without_item` (used by `TrackPart`), `state_for_placement`,
+`block_signal` and `is_signal_source`, so no new hook is needed. Gate first:
+which template gives a lever's `facing`/`powered` states and whether
+`use_without_item` fires when a hand is empty (the port's `TrackPart` already
+proves it). In-game assertion: empty-hand right-click a placed `basic_lever`
+and read `powered=true` with `ctl block`, a lamp or track on its output arm
+lights at 15, a second right-click reads `powered=false` and darkens it; a
+`SELFTEST_BASIC_LEVER=1` run inverts the first toggle so it exits 1.

@@ -29,11 +29,13 @@ BLOCKS = [
     "redstonepen:pulse_relay",
     "redstonepen:bistable_relay",
     "redstonepen:bridge_relay",
+    "redstonepen:basic_gauge",
 ]
 # The content template each block derives its non-declared properties from.
 TEMPLATE_PROPERTIES = {
     "minecraft:basalt": {"axis"},
     "minecraft:end_rod": {"facing"},
+    "minecraft:glass": set(),
 }
 
 

@@ -39,9 +39,9 @@ use crate::runtime::{
     FaceSupport, PULSE_TICKS, PenAttack, RELAY_OFF_DELAY_TICKS, RelayKind, RelayPhase, Shape,
     Supply, added_wires, analog_output, bridge_aligned, bridge_answer, bridge_delayed_off,
     bridge_input, bridge_power, bridge_powered_sides, bridge_rotation, bridge_signal, click_action,
-    connected, delivered_phase, hand_remove, pen_attack, placement_axis, relay_delayed_off,
-    relay_edge, relay_facing, relay_notifies, relay_powered, relay_variant_signal,
-    returned_material, supported, track_power, track_signal,
+    connected, delivered_phase, gauge_next, gauge_power, hand_remove, pen_attack, placement_axis,
+    relay_delayed_off, relay_edge, relay_facing, relay_notifies, relay_powered,
+    relay_variant_signal, returned_material, supported, track_power, track_signal,
 };
 
 /// Entries one tick may apply; a safety budget against runaway feedback.
@@ -54,6 +54,8 @@ const MAX_VISITS: u8 = 8;
 const TRACK_BLOCK: &str = "redstonepen:track";
 /// The bridge relay (`ModContent`'s `bridge_relay`): a directional pass at input - 2.
 const BRIDGE_BLOCK: &str = "redstonepen:bridge_relay";
+/// The basic gauge (`BasicGauge.java`): a display of the strongest neighbour signal.
+const GAUGE_BLOCK: &str = "redstonepen:basic_gauge";
 /// The pen (`ModContent.initItems`); upstream's `quill` is the same item logic.
 const PEN_ITEM: &str = "redstonepen:pen";
 /// The pen's maximum damage, as its item declaration sets it
@@ -82,6 +84,7 @@ const MAIN_INVENTORY_END: u32 = 36;
 static TRACK_KEY: OnceLock<BlockKey> = OnceLock::new();
 static RELAY_KEYS: OnceLock<[(BlockKey, RelayKind); 4]> = OnceLock::new();
 static BRIDGE_KEY: OnceLock<BlockKey> = OnceLock::new();
+static GAUGE_KEY: OnceLock<BlockKey> = OnceLock::new();
 static PEN_KEYS: OnceLock<[ItemKey; 2]> = OnceLock::new();
 /// The redstone item the track's loot is, resolved at registration because a
 /// `block_drops` listener runs with a read-only level host that cannot name an item.
@@ -123,6 +126,8 @@ struct State {
     relays: BTreeSet<(String, [i32; 3])>,
     /// Bridge relays queued for the next pass evaluation.
     bridges: BTreeSet<(String, [i32; 3])>,
+    /// Basic gauges queued for the next best-neighbour-signal read.
+    gauges: BTreeSet<(String, [i32; 3])>,
     /// Delayed relay writes (`scheduleTick(pos, this, 2)` upstream).
     pending: Pending,
     /// Positions this port is writing right now. The engine reports the write as
@@ -247,6 +252,10 @@ pub fn register(registrar: &mut dyn Registrar) {
     let bridge = registrar.block_key(BRIDGE_BLOCK);
     let _ = BRIDGE_KEY.set(bridge);
     registrar.block_part(bridge, SignalPart);
+
+    let gauge = registrar.block_key(GAUGE_BLOCK);
+    let _ = GAUGE_KEY.set(gauge);
+    registrar.block_part(gauge, GaugePart);
 
     // The keys are bound first: `item_part(item_key(id), part)` is a double `&mut` registrar.
     let pen = registrar.item_key(PEN_ITEM);
@@ -421,6 +430,44 @@ impl BlockPart for SignalPart {
             placed
         };
         Some(Some(placed))
+    }
+}
+
+/// The basic gauge's scoped hooks (`BasicGauge.java:62-83`): seed `power` from
+/// `getBestNeighborSignal` at placement and queue a re-read on a neighbour change.
+/// The gauge is a display only: it answers no `block_signal` and is not a
+/// signal source, so a track beside it reads its own power.
+struct GaugePart;
+
+#[mod_api::horizon_part]
+impl BlockPart for GaugePart {
+    /// `getStateForPlacement`: seed `POWER` with the best neighbour signal at
+    /// the destination cell (`BasicGauge.java:62-67`).
+    fn state_for_placement(
+        &self,
+        level: &dyn LevelHost,
+        event: &mut StateForPlacementEvent<'_>,
+    ) -> Option<Option<BlockState>> {
+        if !is_gauge(event.state) {
+            return None;
+        }
+        let best = level.try_best_neighbor_signal(xyz(event.context.pos))?;
+        let power = gauge_power(best).to_string();
+        Some(Some(level.state_with_property(
+            event.state,
+            "power",
+            &power,
+        )?))
+    }
+
+    /// `neighborChanged`: queue the gauge for the next level tick, where the
+    /// read-only `LevelTicksHost` can read `best_neighbor_signal` and the tick
+    /// can write the new state (upstream rewrites `POWER` in `neighborChanged`
+    /// and `updateShape`, `BasicGauge.java:70-83`).
+    fn neighbor_changed(&self, _level: &mut dyn LevelTicksHost, event: &mut NeighborChangedEvent) {
+        if is_gauge(event.state) {
+            mark_gauge(event.dimension.key().id(), xyz(event.pos));
+        }
     }
 }
 
@@ -1062,6 +1109,7 @@ pub fn level_tick_post(host: &mut dyn ServerHost, level: LevelRef) {
     solve_relays(host, level, &dimension);
     solve_bridges(host, level, &dimension);
     solve_tracks(host, level, &dimension);
+    solve_gauges(host, level, &dimension);
 }
 
 /// Advance upstream's scheduled block ticks. A pending write lands two level ticks after it
@@ -1445,6 +1493,50 @@ fn solve_tracks(host: &mut dyn ServerHost, level: LevelRef, dimension: &str) {
     }
 }
 
+/// Re-evaluate the queued basic gauges. Upstream rewrites `POWER` inside
+/// `neighborChanged`/`updateShape` (`BasicGauge.java:70-83`); the pin's
+/// `neighbor_changed` host is read-only, so the queued gauge is solved here on
+/// the next level tick with the game's own `best_neighbor_signal` read.
+/// A gauge never emits a signal, so its write notifies neighbours but needs no
+/// solve queueing of its own.
+fn solve_gauges(host: &mut dyn ServerHost, level: LevelRef, dimension: &str) {
+    let batch: Vec<[i32; 3]> = with_state(|state| {
+        let ready: Vec<(String, [i32; 3])> = state
+            .gauges
+            .iter()
+            .filter(|(dim, _)| dim == dimension)
+            .cloned()
+            .collect();
+        for key in &ready {
+            state.gauges.remove(key);
+        }
+        ready.into_iter().map(|(_, pos)| pos).collect()
+    });
+    for pos in batch {
+        let Some(current) = level.block_state(host, pos) else {
+            continue;
+        };
+        if !is_gauge(current) {
+            continue;
+        }
+        let best = level.best_neighbor_signal(host, pos).unwrap_or(0);
+        let metadata = host.block_states();
+        let current_power = current
+            .property(&metadata, "power")
+            .ok()
+            .flatten()
+            .and_then(|value| value.parse::<u8>().ok())
+            .unwrap_or(0);
+        let Some(next) = gauge_next(current_power, best) else {
+            continue;
+        };
+        let Ok(updated) = current.with(&metadata, "power", &next.to_string()) else {
+            continue;
+        };
+        let _ = write_block(host, level, dimension, pos, updated, true);
+    }
+}
+
 /// Whether a track still has a supporting face: the pin's own face-support
 /// query on each of the six sides, then the pure decision.
 fn track_supported(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> bool {
@@ -1544,6 +1636,14 @@ fn mark_bridge(dimension: &str, pos: [i32; 3]) {
     });
 }
 
+fn mark_gauge(dimension: &str, pos: [i32; 3]) {
+    with_state(|state| {
+        if state.gauges.len() < MAX_DIRTY {
+            state.gauges.insert((dimension.to_owned(), pos));
+        }
+    });
+}
+
 /// Queue every track and relay beside `pos` from a `BlockPart`'s level: a removed source, a
 /// newly placed block or a solved power can all change their answer.
 fn mark_around(level: &dyn LevelHost, dimension: &str, pos: [i32; 3]) {
@@ -1558,6 +1658,8 @@ fn mark_around(level: &dyn LevelHost, dimension: &str, pos: [i32; 3]) {
             mark_relay(dimension, neighbour_pos);
         } else if is_bridge(neighbour) {
             mark_bridge(dimension, neighbour_pos);
+        } else if is_gauge(neighbour) {
+            mark_gauge(dimension, neighbour_pos);
         }
     }
 }
@@ -1575,6 +1677,8 @@ fn mark_around_at(level: LevelRef, host: &dyn Host, dimension: &str, pos: [i32; 
             mark_relay(dimension, neighbour_pos);
         } else if is_bridge(neighbour) {
             mark_bridge(dimension, neighbour_pos);
+        } else if is_gauge(neighbour) {
+            mark_gauge(dimension, neighbour_pos);
         }
     }
 }
@@ -1594,6 +1698,8 @@ pub fn block_changed(level: &dyn LevelHost, event: &mut BlockChangedEvent) {
         mark_relay(dimension, pos);
     } else if is_bridge(event.new) {
         mark_bridge(dimension, pos);
+    } else if is_gauge(event.new) {
+        mark_gauge(dimension, pos);
     }
     mark_around(level, dimension, pos);
 }
@@ -2025,6 +2131,11 @@ fn ours(state: BlockState) -> bool {
 /// Whether `state` is the bridge relay block.
 fn is_bridge(state: BlockState) -> bool {
     BRIDGE_KEY.get().is_some_and(|key| *key == state.block())
+}
+
+/// Whether `state` is the basic gauge block.
+fn is_gauge(state: BlockState) -> bool {
+    GAUGE_KEY.get().is_some_and(|key| *key == state.block())
 }
 
 /// Whether `state` is the block registered under `id` (no allocation: the metadata table

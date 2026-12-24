@@ -1,4 +1,5 @@
-//! Redstone Pen for Horizon — the pen, the two-or-three-arm track, the four relays and the bridge.
+//! Redstone Pen for Horizon — the pen, the two-or-three-arm track, the four relays, the bridge
+//! and the basic gauge.
 //!
 //! Ported from Redstone Pen 1.11.42 (stfwi/redstonepen, MIT); `notes.md` records the behaviour
 //! read from the upstream repository, the hook map, the gaps and the migration to the SDK

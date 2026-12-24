@@ -17,6 +17,7 @@ is invented or shipped.
 | `redstonepen:pulse_relay` | pulse relay: `facing` × `powered` × `state` = 24 states |
 | `redstonepen:bistable_relay` | bistable relay: `facing` × `powered` × `state` = 24 states |
 | `redstonepen:bridge_relay` | bridge relay: `facing` × `rotation` × `power` × `powered` = 768 states |
+| `redstonepen:basic_gauge` | basic gauge: `power` 0..15 = 16 states; a display of the strongest neighbour signal (not a redstone conductor or source, light 3), with upstream's 16 power textures |
 | `redstonepen:pen` | the pen item (`minecraft:stick` model, stack 1, `max_damage` 256: it wears one point per drawn segment and breaks at its maximum) |
 | `redstonepen:quill` | the quill item (stack 1, no maximum: the same gestures, paid one redstone dust from the inventory per drawn segment) |
 
@@ -26,23 +27,26 @@ is invented or shipped.
 |---|---|
 | `blockstates/track.json` | 56 variants: 3 straight by `axis`, 6 single arms, 12 corners, 20 Ts, 15 crosses by `bend` |
 | `blockstates/{relay,inverted_relay,pulse_relay,bistable_relay,bridge_relay}.json` | the relay variants |
+| `blockstates/basic_gauge.json` | 16 variants (`power=0..15` -> `basic_gauge_p0..p15`) |
 | `models/block/track_*.json` | 57 track models: 3 straight bars (`track_x/y/z`), 6 single arms, 12 corners, 20 Ts, 15 crosses |
 | `models/block/relay.json` | the relay plate |
-| `models/item/{pen,quill,relay}.json` | item models |
-| `items/{pen,quill,relay,inverted_relay,pulse_relay,bistable_relay}.json` | item definitions |
+| `models/block/basic_gauge_abstract.json`, `basic_gauge_p0..p15.json` | upstream's MIT gauge frame models (`render_type: translucent`) |
+| `textures/block/basic_gauge_inner.png`, `basic_gauge_p0..p15.png` | upstream's 17 MIT gauge textures (carried verbatim from the jar) |
+| `models/item/{pen,quill,relay,basic_gauge}.json` | item models |
+| `items/{pen,quill,relay,inverted_relay,pulse_relay,bistable_relay,basic_gauge}.json` | item definitions |
 | `lang/en_us.json` | the block and item names |
 
 ## Data (`data/`)
 
 | file | what |
 |---|---|
-| `redstonepen/horizon/block/{track,relay,inverted_relay,pulse_relay,bistable_relay,bridge_relay}.json` | the six block definitions (templates `minecraft:basalt` for the track, `minecraft:end_rod` for the relays) |
+| `redstonepen/horizon/block/{track,relay,inverted_relay,pulse_relay,bistable_relay,bridge_relay,basic_gauge}.json` | the seven block definitions (templates `minecraft:basalt` for the track, `minecraft:end_rod` for the relays, `minecraft:glass` with `redstone_conductor: false` and `light: 3` for the gauge) |
 | `redstonepen/horizon/item/pen.json` | the pen item definition (`max_damage` 256) |
 | `redstonepen/horizon/item/quill.json` | the quill item definition (no maximum) |
 | `redstonepen/horizon/creative_tab/redstonepen.json` | the creative tab |
 | `redstonepen/loot_table/blocks/*.json` | the track's loot table is the single-redstone base; the `block_drops` hook raises it to one per wire (straight/corner 2, T 3, cross 4, stub 1, upstream's dynamic drop list); each relay drops itself |
 | `redstonepen/recipe/*.json` | the pen (the port's `crafting_extended_shapeless` with `aspects.initial_durability` 72: a crafted pen starts at damage 184), the quill, the plain relay and the variant chain (relay -> inverted -> bistable -> pulse -> bridge), the bridge relay's recipe back into a plain relay (`relay_back.json`, 0.2.19), and the two pen repair recipes (the same kind with `aspects.tool_repair` 1/9) |
-| `minecraft/tags/block/mineable/pickaxe.json` | all six blocks are pickaxe-mineable (the bridge relay was the one missing until 0.2.6) - the only tag: the jar ships no tag files of its own (0.2.14 tags slice) |
+| `minecraft/tags/block/mineable/pickaxe.json` | all seven blocks are pickaxe-mineable (the bridge relay was the one missing until 0.2.6) - the only tag: the jar ships no tag files of its own (0.2.14 tags slice) |
 
 ## Provenance
 

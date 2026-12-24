@@ -481,6 +481,54 @@ def main():
         None,
         0,
     )
+    # Upstream's basic_gauge_recipe.json: GGG/GRG/GGG (8 glass panes +
+    # 1 redstone) -> 3 basic gauges. Put the ingredients into explicit hotbar
+    # slots so the right-click distribution uses the same hotbar path as the
+    # pen recipe's eight redstone blocks.
+    try:
+        run("close")
+    except SystemExit:
+        pass
+    wait(4)
+    run("setblock", str(x), str(y), str(z), "minecraft:air")
+    run("setblock", str(x), str(y), str(z), "minecraft:crafting_table")
+    wait(2)
+    run("command", f"tp @s {float(x) - 0.5} {y} {float(z) + 0.5}")
+    wait(3)
+    run("command", "clear @s")
+    run("command", "item replace entity @s hotbar.0 with minecraft:glass_pane 8")
+    run("command", "item replace entity @s hotbar.1 with minecraft:redstone 1")
+    wait(3)
+    run("interact", str(x), str(y), str(z))
+    wait(5)
+    place(
+        "minecraft:glass_pane",
+        "right",
+        [GRID[0], GRID[1], GRID[2], GRID[3], GRID[5], GRID[6], GRID[7], GRID[8]],
+    )
+    place("minecraft:redstone", "left", [GRID[4]])
+    if shot_dir:
+        reply = run("screenshot", os.path.join(shot_dir, "recipe-gauge.png"))
+        print(f"basic gauge screenshot -> {json.dumps(reply)}", flush=True)
+    print(f"basic gauge grid -> {json.dumps([s for s in slots() if s['slot'] in GRID])}", flush=True)
+    got = result()
+    print(f"basic gauge -> {json.dumps(got)}", flush=True)
+    if not got or got.get("item") != "redstonepen:basic_gauge" or got.get("count") != 3:
+        failures.append(f"basic gauge: expected 3 redstonepen:basic_gauge, got {got}")
+    else:
+        run("click-slot", str(RESULT))
+        wait(2)
+        free = next(
+            (s["slot"] for s in slots() if 9 <= s["slot"] < 36 and not s.get("item")),
+            None,
+        )
+        if free is not None:
+            run("click-slot", str(free))
+            wait(2)
+        if inv_counts().get("redstonepen:basic_gauge", 0) < 3:
+            failures.append("basic gauge: the result was not in the inventory after taking it")
+        if grid_left():
+            failures.append(f"basic gauge: the grid was not consumed, still holds {grid_left()}")
 
     if failures:
         for failure in failures:

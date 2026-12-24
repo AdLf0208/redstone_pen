@@ -6,7 +6,8 @@
     "light": 0,
     "requires_tool": false,
     "map_color": 28,
-    "sounds": "minecraft:stone"
+    "sounds": "minecraft:stone",
+    "redstone_conductor": false
   },
   "shapes": {
     "properties": [

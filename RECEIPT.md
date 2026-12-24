@@ -1,11 +1,11 @@
-# Package receipt — redstonepen 0.2.26
+# Package receipt — redstonepen 0.2.27
 
 | field | value |
 |---|---|
-| version | `0.2.26` |
+| version | `0.2.27` |
 | file | `redstonepen.hmod` |
-| bytes | 124,873 |
-| sha256 | `4daa646ce05d19e4d2bd17711a32ba0f452e6483e9c50133c97a5ae81b9a6a89` |
+| bytes | 141,022 |
+| sha256 | `3b31f0e26579ff3b66ba4903866b5176c8ca0306d1d5e6a2a0e8afa2fc1724d4` |
 | source | this tag — the tree here is the source that produced the archive |
 | game | 26.3 |
 | horizon | `ee172b7b26ebc080a62d0914363e5e3c4de68c84` |
