@@ -191,8 +191,8 @@
 #                                    #   the run must fail at it
 set -euo pipefail
 
-CLONE=/home/adlf/Desktop/all_the_mods_10_rust_rewrite
-PORT=$CLONE/ports/redstonepen
+CLONE=${CLONE:-$PWD}
+PORT=${PORT:-$CLONE}
 # The control binary is shared at the campaign pin; the game is this port's build.
 # No default game: the SDK package is built and run by the launcher, not by the
 # retired `tools/horizon.py` staging. `horizon-ctl` is taken from the same build.
@@ -234,18 +234,19 @@ SELFTEST_DRAW_COST=${SELFTEST_DRAW_COST:-0}
 SELFTEST_TRACK_DROPS=${SELFTEST_TRACK_DROPS:-0}
 SELFTEST_TRACK_EXPLOSION=${SELFTEST_TRACK_EXPLOSION:-0}
 SELFTEST_GAUGE=${SELFTEST_GAUGE:-0}
+SELFTEST_BASIC_LEVER=${SELFTEST_BASIC_LEVER:-0}
 CONTROL=${CONTROL:-0}
 WORLD=RedstonePenE2E
 CONTROL_WORLD=RedstonePenControl
 
 # SELFTEST=1 is the newest family's inversion alias (this slice: the basic
-# gauge's power read, SELFTEST_GAUGE). The older per-family inversions keep
+# lever's first empty-hand toggle, SELFTEST_BASIC_LEVER). The older per-family inversions keep
 # their own names (the one-arm stub is still SELFTEST_ONE_ARM=1, the support
 # exception SELFTEST_SUPPORT_EXCEPTION=1, the pen recipe's ingredient count
 # SELFTEST_PEN_RECIPE_INGREDIENTS=1, the advancement check
 # SELFTEST_ADVANCEMENT=1, the repair check SELFTEST_PEN_REPAIR=1, the tag
 # check SELFTEST_TAGS=1).
-if [ "$SELFTEST" = 1 ] && [ "$SELFTEST_GAUGE" = 0 ]; then SELFTEST_GAUGE=1; fi
+if [ "$SELFTEST" = 1 ] && [ "$SELFTEST_BASIC_LEVER" = 0 ]; then SELFTEST_BASIC_LEVER=1; fi
 
 [ -n "$GAME" ] || {
     echo "GAME must point at a game built by 'horizon-launcher native-build' with this package installed" >&2
@@ -2417,6 +2418,99 @@ if [ -n "${SHOT_DIR:-}" ]; then
     ctl screenshot "$SHOT_DIR/basic-gauge.png" || true
 fi
 
+echo "== basic lever: an empty-hand click cycles POWERED and notifies neighbours =="
+# Upstream's BasicLeverBlock extends vanilla's LeverBlock and overrides
+# useWithoutItem (`BasicLever.java:56-71`): cycle POWERED, setBlock(pos,
+# new_state, 1|2), updateNeighborsAt(pos, this) and updateNeighborsAt(
+# pos.relative(getConnectedDirection(new_state).getOpposite()), this). The
+# minecraft:lever content template gives the face/facing/powered states and
+# the exact strong/weak power facts; LeverPart::use_without_item performs the
+# cycle and the two neighbour notifications at this pin.
+fill 0 63 72 30 63 76 minecraft:stone
+fill 0 64 72 30 68 76 minecraft:air
+ctl command "execute in minecraft:the_end run tp @s 1.5 64 74.5" >/dev/null
+ctl wait 4
+# Rig A: a floor lever on a stone support; a lamp east of the lever and a
+# straight track south of it (north arm pointing at the lever) with its lamp.
+setblk 2 64 74 'redstonepen:basic_lever[face=floor,facing=west,powered=false]'
+setblk 3 64 74 minecraft:redstone_lamp
+setblk 2 64 75 'redstonepen:track[axis=z,bend=none,power=0]'
+setblk 2 64 76 minecraft:redstone_lamp
+ctl wait 10
+expect_state_has 2 64 74 'powered=false'
+expect_lamp_at 3 64 74 false
+expect_track_power 2 64 75 0
+expect_lamp_at 2 64 76 false
+empty_hand_click 2 64 74 west
+if [ "$SELFTEST_BASIC_LEVER" = 1 ]; then
+    echo "SELFTEST_BASIC_LEVER: expecting the first click to leave the lever dark (selftest, must fail)"
+    expect_state_has 2 64 74 'powered=false'
+fi
+expect_state_has 2 64 74 'powered=true'
+expect_lamp_at 3 64 74 true
+expect_track_power 2 64 75 15
+expect_lamp_at 2 64 76 true
+echo "the first empty-hand click powered the floor lever to 15: $(state_at 2 64 74), $(state_at 2 64 75)"
+empty_hand_click 2 64 74 west
+expect_state_has 2 64 74 'powered=false'
+expect_lamp_at 3 64 74 false
+expect_track_power 2 64 75 0
+expect_lamp_at 2 64 76 false
+echo "the second empty-hand click darkened the floor lever: $(state_at 2 64 74), $(state_at 2 64 75)"
+# Rig B: a wall lever facing south off a stone wall at z=73; its connected
+# direction is north (the wall) and its far-side notification is south (the
+# track cell at z=75). A second lamp west of the lever checks the signal.
+setblk 10 64 73 minecraft:stone
+setblk 10 64 74 'redstonepen:basic_lever[face=wall,facing=south,powered=false]'
+setblk 9 64 74 minecraft:redstone_lamp
+setblk 10 64 75 'redstonepen:track[axis=z,bend=none,power=0]'
+setblk 10 64 76 minecraft:redstone_lamp
+ctl wait 10
+expect_state_has 10 64 74 'powered=false'
+expect_lamp_at 9 64 74 false
+expect_track_power 10 64 75 0
+empty_hand_click 10 64 74 east
+expect_state_has 10 64 74 'powered=true'
+expect_lamp_at 9 64 74 true
+expect_track_power 10 64 75 15
+expect_lamp_at 10 64 76 true
+echo "the wall lever toggled to 15 and notified its far-side track: $(state_at 10 64 74), $(state_at 10 64 75)"
+empty_hand_click 10 64 74 east
+expect_state_has 10 64 74 'powered=false'
+expect_lamp_at 9 64 74 false
+expect_track_power 10 64 75 0
+expect_lamp_at 10 64 76 false
+# All 24 declared lever states are accepted (3 faces x 4 facings x 2 powered),
+# each on its own support block so a shape update keeps it.
+for face in floor wall ceiling; do
+    for facing in north south west east; do
+        for powered in false true; do
+            case "$face" in
+                floor) setblk 20 63 74 minecraft:stone ;;
+                ceiling) setblk 20 65 74 minecraft:stone ;;
+                wall)
+                    case "$facing" in
+                        north) setblk 20 64 75 minecraft:stone ;;
+                        south) setblk 20 64 73 minecraft:stone ;;
+                        west) setblk 21 64 74 minecraft:stone ;;
+                        east) setblk 19 64 74 minecraft:stone ;;
+                    esac ;;
+            esac
+            setblk 20 64 74 "redstonepen:basic_lever[face=$face,facing=$facing,powered=$powered]"
+            expect_state_has 20 64 74 "face=$face,facing=$facing,powered=$powered"
+        done
+    done
+done
+setblk 20 63 74 minecraft:stone
+setblk 20 64 74 'redstonepen:basic_lever[face=floor,facing=north,powered=true]'
+ctl wait 4
+echo "all 24 basic_lever face/facing/powered states accepted"
+if [ -n "${SHOT_DIR:-}" ]; then
+    ctl look-at-block 10 64 74 east >/dev/null || true
+    ctl wait 2
+    ctl screenshot "$SHOT_DIR/basic-lever.png" || true
+fi
+
 # Keep the client's built state table and content warnings for the offline
 # binding check (the scratch home is deleted below).
 STATES=$(find "$SCRATCH/.horizon-cache/mod-content" -name model-states.json 2>/dev/null | head -1)
@@ -2428,10 +2522,10 @@ if [ -n "$WARNINGS" ]; then
     cp "$WARNINGS" /tmp/opencode/redstonepen-content-warnings.txt
 fi
 
-if [ "$SELFTEST" = 1 ] || [ "$SELFTEST_ONE_ARM" = 1 ] || [ "$SELFTEST_BASE" = 1 ] || [ "$SELFTEST_CORNER" = 1 ] || [ "$SELFTEST_T" = 1 ] || [ "$SELFTEST_X" = 1 ] || [ "$SELFTEST_BRIDGE" = 1 ] || [ "$SELFTEST_BRIDGE_GATE" = 1 ] || [ "$SELFTEST_BRIDGE_FRONT" = 1 ] || [ "$SELFTEST_SUPPORT" = 1 ] || [ "$SELFTEST_ERASE" = 1 ] || [ "$SELFTEST_RECIPE" = 1 ] || [ "$SELFTEST_ADVANCEMENT" = 1 ] || [ "$SELFTEST_QUILL" = 1 ] || [ "$SELFTEST_PEN_WEAR" = 1 ] || [ "$SELFTEST_PEN_RETURN" = 1 ] || [ "$SELFTEST_PEN_ATTACK" = 1 ] || [ "$SELFTEST_COMPARATOR" = 1 ] || [ "$SELFTEST_COMPARATOR_INTO" = 1 ] || [ "$SELFTEST_COMPARATOR_SIDE" = 1 ] || [ "$SELFTEST_TAGS" = 1 ] || [ "$SELFTEST_RELAY_BACK" = 1 ] || [ "$SELFTEST_TRACK_HAND_REMOVE" = 1 ] || [ "$SELFTEST_TRACK_EXPLOSION" = 1 ] || [ "$SELFTEST_GAUGE" = 1 ]; then
+if [ "$SELFTEST" = 1 ] || [ "$SELFTEST_ONE_ARM" = 1 ] || [ "$SELFTEST_BASE" = 1 ] || [ "$SELFTEST_CORNER" = 1 ] || [ "$SELFTEST_T" = 1 ] || [ "$SELFTEST_X" = 1 ] || [ "$SELFTEST_BRIDGE" = 1 ] || [ "$SELFTEST_BRIDGE_GATE" = 1 ] || [ "$SELFTEST_BRIDGE_FRONT" = 1 ] || [ "$SELFTEST_SUPPORT" = 1 ] || [ "$SELFTEST_ERASE" = 1 ] || [ "$SELFTEST_RECIPE" = 1 ] || [ "$SELFTEST_ADVANCEMENT" = 1 ] || [ "$SELFTEST_QUILL" = 1 ] || [ "$SELFTEST_PEN_WEAR" = 1 ] || [ "$SELFTEST_PEN_RETURN" = 1 ] || [ "$SELFTEST_PEN_ATTACK" = 1 ] || [ "$SELFTEST_COMPARATOR" = 1 ] || [ "$SELFTEST_COMPARATOR_INTO" = 1 ] || [ "$SELFTEST_COMPARATOR_SIDE" = 1 ] || [ "$SELFTEST_TAGS" = 1 ] || [ "$SELFTEST_RELAY_BACK" = 1 ] || [ "$SELFTEST_TRACK_HAND_REMOVE" = 1 ] || [ "$SELFTEST_TRACK_EXPLOSION" = 1 ] || [ "$SELFTEST_GAUGE" = 1 ] || [ "$SELFTEST_BASIC_LEVER" = 1 ]; then
     echo "PASS (selftest?)" # unreachable: the corrupted assertion above exits
 elif [ "$COUNTERFACTUAL" = 1 ]; then
     echo "PASS (counterfactual, plain minecraft:stick): the support click drew no track; the signal rigs still pass"
 else
-    echo "PASS: 5-track line lights its lamp (15..11), cutting darkens it, 20 tracks decay to zero at 16, a relay re-strengthens 12..20 and the far lamp is lit, replacing it drops to 0, a corner turns the line (15,14,13) and a straight track at the turn, a wrong bend, a cut corner and stone are all dark, a two-track straight line is 15,14, a T junction feeds both derived arms (15,14,13,13), cutting either arm keeps the other lit and the wrong/fourth-side/straight controls are dark, a cross junction feeds all three derived arms (15,14,13,13,13) and cutting either the east or the up arm darkens only that side, the pen draws/extends/erases/bends/widens into a T and then a cross, narrows the cross back to a T and the drawn L carries 15,14,13, a sneak click drops a T's wired arm and erases a wired track cell while a plain click still bends, and a sneak click on a support draws nothing, a track whose last supporting face is removed is gone while a supported twin stays, stone and an unsourced line emit nothing, an inverted relay is dark when powered and lit when not, a pulse relay clears while a plain relay holds and a bistable latches and toggles on edges, a bridge relay passes its input side to the output face at input-2 only into a wire or a track that points back, and two bridges in series carry the same input-2, while its reverse faces stay dark, its rotation moves the input side and a reverse source drives nothing, its front relay half answers 15 on the rotation side from a source on the mounting side and turns off after the source is removed, 48 straight + 288 one-arm + 192 corner + 320 T + 240 cross track + 72 relay + 768 bridge states accepted, the pen, the relay and the relay->inverted->bistable->pulse->bridge chain craft in a crafting table (results taken, grid consumed, wrong-ingredient controls empty) and the bridge crafts back into a plain relay while the pulse relay crafts the bridge, not a relay, the carried advancements are granted by their crafts (the pen's and the display one after the pen, the quill's after its own), every carried block is in #minecraft:mineable/pickaxe (stone too, dirt not), and in survival a track drops redstone and every relay drops itself with the pickaxe and bare-handed, and the pen wears one point per added wire (a straight two, a bend none, a widen one; max_damage 256), breaks on the draw that reaches its maximum while the draw still lands, a comparator beside a track reads 15, 7 and 0 through the analog-output hook (air 0, redstone block 15, and the non-arm side too), and a comparator pointing at a track drives it to its output (15, and 9 through a decayed line) while a comparator-fed relay powers and drops again after its source is removed, and the comparator's side input reads a track through the direct signal query: a 4-power side against 15 passes 15 in compare and 11 in subtract, a 10-power side against 12 passes 12 and subtracts to 2, and the same 10-power side against 9 silences compare (0), and erasing a drawn track repairs its two points across the stub's two steps while erasing a setblock track at an unspent pen returns its two surplus dust, and a left click with the pen narrows a track to its stub and then removes it, and removes a vanilla wire, with their material returned, while a stone dig is refused (the stone stays), and the quill draws with two inventory dust (2 -> 0) while no dust refuses the draw, and one redstone repairs the pen's damage by 1 (200 -> 199) and one redstone block by 9 (200 -> 191) while a pristine pen repairs nothing, and an empty-hand right click narrows a T, turns a straight track into its one-arm stub and then removes it, each step handing one dust to the player, while a stone click is ignored and gives nothing, and a broken track drops one redstone per wire (a straight 2, a corner 2, a T 3, a cross 4, a stub 1) while a vanilla stone block keeps its own vanilla loot, and an explosion that emptied a track's loot list still leaves its two redstone while a stone block beside the blast leaves no stone item, and a sneak click with the pen on the east arm of a straight track beside a source leaves the west stub carrying 15 and a broken stub drops one redstone, and a basic gauge reads the best neighbour signal (15 beside a redstone block, 9 beside a decayed track line, 0 in the dark, following the line back to 0 when the source is removed) without feeding power back into an adjacent track, with all 16 power states accepted"
+    echo "PASS: 5-track line lights its lamp (15..11), cutting darkens it, 20 tracks decay to zero at 16, a relay re-strengthens 12..20 and the far lamp is lit, replacing it drops to 0, a corner turns the line (15,14,13) and a straight track at the turn, a wrong bend, a cut corner and stone are all dark, a two-track straight line is 15,14, a T junction feeds both derived arms (15,14,13,13), cutting either arm keeps the other lit and the wrong/fourth-side/straight controls are dark, a cross junction feeds all three derived arms (15,14,13,13,13) and cutting either the east or the up arm darkens only that side, the pen draws/extends/erases/bends/widens into a T and then a cross, narrows the cross back to a T and the drawn L carries 15,14,13, a sneak click drops a T's wired arm and erases a wired track cell while a plain click still bends, and a sneak click on a support draws nothing, a track whose last supporting face is removed is gone while a supported twin stays, stone and an unsourced line emit nothing, an inverted relay is dark when powered and lit when not, a pulse relay clears while a plain relay holds and a bistable latches and toggles on edges, a bridge relay passes its input side to the output face at input-2 only into a wire or a track that points back, and two bridges in series carry the same input-2, while its reverse faces stay dark, its rotation moves the input side and a reverse source drives nothing, its front relay half answers 15 on the rotation side from a source on the mounting side and turns off after the source is removed, 48 straight + 288 one-arm + 192 corner + 320 T + 240 cross track + 72 relay + 768 bridge states accepted, the pen, the relay and the relay->inverted->bistable->pulse->bridge chain craft in a crafting table (results taken, grid consumed, wrong-ingredient controls empty) and the bridge crafts back into a plain relay while the pulse relay crafts the bridge, not a relay, the carried advancements are granted by their crafts (the pen's and the display one after the pen, the quill's after its own), every carried block is in #minecraft:mineable/pickaxe (stone too, dirt not), and in survival a track drops redstone and every relay drops itself with the pickaxe and bare-handed, and the pen wears one point per added wire (a straight two, a bend none, a widen one; max_damage 256), breaks on the draw that reaches its maximum while the draw still lands, a comparator beside a track reads 15, 7 and 0 through the analog-output hook (air 0, redstone block 15, and the non-arm side too), and a comparator pointing at a track drives it to its output (15, and 9 through a decayed line) while a comparator-fed relay powers and drops again after its source is removed, and the comparator's side input reads a track through the direct signal query: a 4-power side against 15 passes 15 in compare and 11 in subtract, a 10-power side against 12 passes 12 and subtracts to 2, and the same 10-power side against 9 silences compare (0), and erasing a drawn track repairs its two points across the stub's two steps while erasing a setblock track at an unspent pen returns its two surplus dust, and a left click with the pen narrows a track to its stub and then removes it, and removes a vanilla wire, with their material returned, while a stone dig is refused (the stone stays), and the quill draws with two inventory dust (2 -> 0) while no dust refuses the draw, and one redstone repairs the pen's damage by 1 (200 -> 199) and one redstone block by 9 (200 -> 191) while a pristine pen repairs nothing, and an empty-hand right click narrows a T, turns a straight track into its one-arm stub and then removes it, each step handing one dust to the player, while a stone click is ignored and gives nothing, and a broken track drops one redstone per wire (a straight 2, a corner 2, a T 3, a cross 4, a stub 1) while a vanilla stone block keeps its own vanilla loot, and an explosion that emptied a track's loot list still leaves its two redstone while a stone block beside the blast leaves no stone item, and a sneak click with the pen on the east arm of a straight track beside a source leaves the west stub carrying 15 and a broken stub drops one redstone, and a basic gauge reads the best neighbour signal (15 beside a redstone block, 9 beside a decayed track line, 0 in the dark, following the line back to 0 when the source is removed) without feeding power back into an adjacent track, with all 16 power states accepted, and a basic lever cycles POWERED on an empty-hand right click (both floor and wall mounting), powering its adjacent lamp and track at 15 on the first click and darkening them on the second, with all 24 face/facing/powered states accepted"
 fi

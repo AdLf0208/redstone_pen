@@ -1833,6 +1833,45 @@ pub fn gauge_next(current: u8, best_neighbor_signal: i32) -> Option<u8> {
     if next == current { None } else { Some(next) }
 }
 
+/// An empty-hand click on the basic lever (`BasicLever.java:56-71`): cycle
+/// `POWERED`, like upstream's `state.cycle(POWERED)`. The signal itself comes
+/// from the `minecraft:lever` template's exact strong/weak power facts.
+#[must_use]
+pub fn lever_toggle(powered: bool) -> bool {
+    !powered
+}
+
+/// The weak signal a basic lever gives toward any neighbour: vanilla
+/// `LeverBlock.getSignal` is `POWERED ? 15 : 0`, the same on all six faces (the
+/// template's facts carry the strong 15 toward the support block). The port's
+/// own solve reads a lever from its state because a mod block's id is not in
+/// the foreign vanilla-source table.
+#[must_use]
+pub fn lever_signal(powered: bool) -> u8 {
+    if powered { 15 } else { 0 }
+}
+
+/// The direction from the lever cell to the block it is mounted on, i.e. the
+/// support block upstream notifies beside the lever itself (`BasicLever.java:66`
+/// calls `pos.relative(LeverBlock.getConnectedDirection(new_state).getOpposite())`).
+/// A floor lever is mounted on the block below, a ceiling lever on the block
+/// above, and a wall lever opposite its horizontal `facing`.
+#[must_use]
+pub fn lever_connected(face: &str, facing: &str) -> Option<Dir> {
+    match face {
+        "floor" => Some(Dir::Down),
+        "ceiling" => Some(Dir::Up),
+        "wall" => match facing {
+            "north" => Some(Dir::South),
+            "south" => Some(Dir::North),
+            "west" => Some(Dir::East),
+            "east" => Some(Dir::West),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3661,5 +3700,51 @@ mod tests {
         assert_eq!(gauge_next(9, 9), None);
         assert_eq!(gauge_next(9, 0), Some(0));
         assert_eq!(gauge_next(0, -1), None);
+    }
+
+    /// Upstream's `BasicLeverBlock.useWithoutItem` (`BasicLever.java:56-71`)
+    /// cycles `POWERED` on an empty-hand click and notifies both the lever's
+    /// cell and the cell on the far side of the block it is attached to. The
+    /// pin's `use_without_item` Part replaces vanilla's lever pull, so the
+    /// toggle and the connected direction are decided here.
+    #[test]
+    fn an_empty_hand_click_cycles_the_basic_lever_powered_state() {
+        assert!(lever_toggle(false));
+        assert!(!lever_toggle(true));
+        assert!(!lever_toggle(lever_toggle(false)));
+        assert!(lever_toggle(lever_toggle(true)));
+    }
+
+    #[test]
+    fn a_powered_basic_lever_answers_fifteen_and_an_unpowered_one_zero() {
+        assert_eq!(lever_signal(true), 15);
+        assert_eq!(lever_signal(false), 0);
+    }
+
+    #[test]
+    fn a_basic_lever_knows_the_direction_it_is_attached_to() {
+        // `LeverBlock.getConnectedDirection(state).getOpposite()`: a floor lever
+        // is mounted on the block below it, a ceiling lever on the one above, a
+        // wall lever on the side opposite its `facing`; updateNeighborsAt then
+        // visits that support block after the lever cell.
+        assert_eq!(lever_connected("floor", "north"), Some(Dir::Down));
+        assert_eq!(lever_connected("ceiling", "south"), Some(Dir::Up));
+        assert_eq!(lever_connected("wall", "east"), Some(Dir::West));
+        assert_eq!(lever_connected("wall", "west"), Some(Dir::East));
+        assert_eq!(lever_connected("wall", "north"), Some(Dir::South));
+        assert_eq!(lever_connected("wall", "south"), Some(Dir::North));
+        assert_eq!(
+            lever_connected("wall", "up"),
+            None,
+            "a wall faces horizontally"
+        );
+        assert_eq!(lever_connected("sideways", "north"), None);
+        for face in ["floor", "wall", "ceiling"] {
+            for facing in ["north", "south", "west", "east"] {
+                let connected = lever_connected(face, facing)
+                    .unwrap_or_else(|| panic!("missing connected direction for {face}/{facing}"));
+                assert_ne!(connected.opposite(), connected);
+            }
+        }
     }
 }

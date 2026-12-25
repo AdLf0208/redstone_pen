@@ -39,9 +39,10 @@ use crate::runtime::{
     FaceSupport, PULSE_TICKS, PenAttack, RELAY_OFF_DELAY_TICKS, RelayKind, RelayPhase, Shape,
     Supply, added_wires, analog_output, bridge_aligned, bridge_answer, bridge_delayed_off,
     bridge_input, bridge_power, bridge_powered_sides, bridge_rotation, bridge_signal, click_action,
-    connected, delivered_phase, gauge_next, gauge_power, hand_remove, pen_attack, placement_axis,
-    relay_delayed_off, relay_edge, relay_facing, relay_notifies, relay_powered,
-    relay_variant_signal, returned_material, supported, track_power, track_signal,
+    connected, delivered_phase, gauge_next, gauge_power, hand_remove, lever_connected,
+    lever_signal, lever_toggle, pen_attack, placement_axis, relay_delayed_off, relay_edge,
+    relay_facing, relay_notifies, relay_powered, relay_variant_signal, returned_material,
+    supported, track_power, track_signal,
 };
 
 /// Entries one tick may apply; a safety budget against runaway feedback.
@@ -56,6 +57,9 @@ const TRACK_BLOCK: &str = "redstonepen:track";
 const BRIDGE_BLOCK: &str = "redstonepen:bridge_relay";
 /// The basic gauge (`BasicGauge.java`): a display of the strongest neighbour signal.
 const GAUGE_BLOCK: &str = "redstonepen:basic_gauge";
+/// The basic lever (`BasicLever.java`): a lever that cycles `POWERED` on an
+/// empty-hand click and notifies both its own and the connected block's neighbours.
+const LEVER_BLOCK: &str = "redstonepen:basic_lever";
 /// The pen (`ModContent.initItems`); upstream's `quill` is the same item logic.
 const PEN_ITEM: &str = "redstonepen:pen";
 /// The pen's maximum damage, as its item declaration sets it
@@ -85,6 +89,7 @@ static TRACK_KEY: OnceLock<BlockKey> = OnceLock::new();
 static RELAY_KEYS: OnceLock<[(BlockKey, RelayKind); 4]> = OnceLock::new();
 static BRIDGE_KEY: OnceLock<BlockKey> = OnceLock::new();
 static GAUGE_KEY: OnceLock<BlockKey> = OnceLock::new();
+static LEVER_KEY: OnceLock<BlockKey> = OnceLock::new();
 static PEN_KEYS: OnceLock<[ItemKey; 2]> = OnceLock::new();
 /// The redstone item the track's loot is, resolved at registration because a
 /// `block_drops` listener runs with a read-only level host that cannot name an item.
@@ -112,6 +117,11 @@ enum Decoded {
         power: u8,
         powered: bool,
     },
+    /// The basic lever read from its own state: `powered=true` answers 15 to
+    /// every neighbour (upstream `LeverBlock.getSignal`). It is one of this
+    /// port's blocks, so the track solve reads it from state rather than
+    /// through the foreign-source table, which knows only `minecraft:lever`.
+    Lever { powered: bool },
 }
 
 /// One state decoded, keyed by the state itself.
@@ -257,6 +267,10 @@ pub fn register(registrar: &mut dyn Registrar) {
     let _ = GAUGE_KEY.set(gauge);
     registrar.block_part(gauge, GaugePart);
 
+    let lever = registrar.block_key(LEVER_BLOCK);
+    let _ = LEVER_KEY.set(lever);
+    registrar.block_part(lever, LeverPart);
+
     // The keys are bound first: `item_part(item_key(id), part)` is a double `&mut` registrar.
     let pen = registrar.item_key(PEN_ITEM);
     let quill = registrar.item_key(QUILL_ITEM);
@@ -335,7 +349,10 @@ impl BlockPart for SignalPart {
             }) => {
                 event.signal = bridge_signal(power, powered, output, input, travel);
             }
-            None => {}
+            // `SignalPart` is not attached to the lever: the template's own
+            // facts answer its weak 15 on every face and its strong 15 toward
+            // the support block, which this part would flatten.
+            Some(Decoded::Lever { .. }) | None => {}
         }
     }
 
@@ -369,7 +386,7 @@ impl BlockPart for SignalPart {
             }) => AnalogSource::Directional {
                 signal: bridge_signal(power, powered, output, input, travel),
             },
-            None => return,
+            Some(Decoded::Lever { .. }) | None => return,
         };
         event.output = analog_output(source);
     }
@@ -468,6 +485,23 @@ impl BlockPart for GaugePart {
         if is_gauge(event.state) {
             mark_gauge(event.dimension.key().id(), xyz(event.pos));
         }
+    }
+}
+
+/// The basic lever's empty-hand click (`BasicLever.java:56-71`). The lever's
+/// `face`/`facing`/`powered` states, strong/weak power and placement come from
+/// the `minecraft:lever` content template; this Part replaces vanilla's
+/// `useWithoutItem` with upstream's cycle and neighbour notification.
+struct LeverPart;
+
+#[mod_api::horizon_part]
+impl BlockPart for LeverPart {
+    fn use_without_item(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut UseWithoutItemEvent<'_>,
+    ) -> Option<InteractionResult> {
+        lever_click(host, event)
     }
 }
 
@@ -669,6 +703,49 @@ fn empty_hand_remove(
         // The clicked face carries no wire: consume the click, change nothing.
         _ => Some(InteractionResult::Success),
     }
+}
+
+/// The basic lever's empty-hand click (`BasicLever.java:56-71`): cycle
+/// `POWERED` and notify the lever's own neighbours and its support block
+/// (`LeverBlock.getConnectedDirection(state).getOpposite()`). The template's
+/// `Class::Lever` supplies the signal facts and placement; returning `Some`
+/// here replaces vanilla's `lever_pull`.
+fn lever_click(
+    host: &mut dyn ServerHost,
+    event: &mut UseWithoutItemEvent<'_>,
+) -> Option<InteractionResult> {
+    if event.click.stack.is_some() || !is_lever(event.state) {
+        return None;
+    }
+    let metadata = host.block_states();
+    let powered = event.state.property(&metadata, "powered").ok().flatten() == Some("true");
+    let face = event.state.property(&metadata, "face").ok().flatten()?;
+    let facing = event.state.property(&metadata, "facing").ok().flatten()?;
+    let connected = lever_connected(face, facing)?;
+    let updated = event
+        .state
+        .with(
+            &metadata,
+            "powered",
+            if lever_toggle(powered) {
+                "true"
+            } else {
+                "false"
+            },
+        )
+        .ok()?;
+    let player = host.player(event.click.player)?;
+    let level = player.level(host)?;
+    let dimension = level.dimension().id(host)?;
+    if !write_block(host, level, &dimension, event.click.pos, updated, true) {
+        return None;
+    }
+    let support = connected.offset(event.click.pos);
+    let _ = level.update_neighbors(host, support, updated, NeighbourUpdate::Neighbours);
+    // This write's own `block_changed` is swallowed by the `writing` sentinel,
+    // so the port's tracks/relays/gauges beside the lever are queued here.
+    mark_around_at(level, host, &dimension, event.click.pos);
+    Some(InteractionResult::Consume)
 }
 
 /// Hand a removal's material back from an empty-hand click: upstream's
@@ -1790,6 +1867,7 @@ fn neighbour_signal(level: LevelRef, host: &dyn Host, neighbour: [i32; 3], away:
                 powered,
                 ..
             } => u8::try_from(bridge_signal(power, powered, output, input, travel)).unwrap_or(0),
+            Decoded::Lever { powered } => lever_signal(powered),
         };
     }
     // A foreign block: `runtime::foreign_signal` measured which of the engine's two answers is its
@@ -1953,6 +2031,11 @@ fn decoded_from(block: &str, properties: &[(&str, &str)]) -> Option<Decoded> {
             powered,
         });
     }
+    if block == LEVER_BLOCK {
+        return Some(Decoded::Lever {
+            powered: property("powered") == Some("true"),
+        });
+    }
     let kind = RelayKind::from_block_id(block)?;
     let output = Dir::from_name(property("facing")?)?;
     let phase = RelayPhase {
@@ -1972,7 +2055,7 @@ fn track_at(host: &dyn Host, state: BlockState) -> Option<TrackNow> {
     }
     match decode_at(host, state)? {
         Decoded::Track { shape, power } => Some(TrackNow { shape, power }),
-        Decoded::Relay { .. } | Decoded::Bridge { .. } => None,
+        Decoded::Relay { .. } | Decoded::Bridge { .. } | Decoded::Lever { .. } => None,
     }
 }
 
@@ -1988,7 +2071,7 @@ fn relay_at(host: &dyn Host, state: BlockState) -> Option<RelayNow> {
             output,
             phase,
         }),
-        Decoded::Track { .. } | Decoded::Bridge { .. } => None,
+        Decoded::Track { .. } | Decoded::Bridge { .. } | Decoded::Lever { .. } => None,
     }
 }
 
@@ -2023,7 +2106,7 @@ fn bridge_at(host: &dyn Host, state: BlockState) -> Option<BridgeNow> {
             power,
             powered,
         }),
-        Decoded::Track { .. } | Decoded::Relay { .. } => None,
+        Decoded::Track { .. } | Decoded::Relay { .. } | Decoded::Lever { .. } => None,
     }
 }
 
@@ -2136,6 +2219,11 @@ fn is_bridge(state: BlockState) -> bool {
 /// Whether `state` is the basic gauge block.
 fn is_gauge(state: BlockState) -> bool {
     GAUGE_KEY.get().is_some_and(|key| *key == state.block())
+}
+
+/// Whether `state` is the basic lever block.
+fn is_lever(state: BlockState) -> bool {
+    LEVER_KEY.get().is_some_and(|key| *key == state.block())
 }
 
 /// Whether `state` is the block registered under `id` (no allocation: the metadata table
@@ -2252,6 +2340,7 @@ pub fn probe_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> String {
         }) => format!(
             "bridge output={output:?} input={input:?} rotation={rotation} power={power} powered={powered}"
         ),
+        Some(Decoded::Lever { powered }) => format!("lever powered={powered}"),
         None => "undecoded".to_owned(),
     };
     let mut line = format!(
@@ -2730,5 +2819,23 @@ mod tests {
             assert!(pending.due("minecraft:the_end").is_empty());
         }
         assert_eq!(pending.entries.len(), 1);
+    }
+
+    #[test]
+    fn a_basic_lever_text_decodes_its_powered_state() {
+        assert_eq!(
+            decoded_from(
+                "redstonepen:basic_lever",
+                &[("face", "floor"), ("facing", "west"), ("powered", "true")],
+            ),
+            Some(Decoded::Lever { powered: true })
+        );
+        assert_eq!(
+            decoded_from(
+                "redstonepen:basic_lever",
+                &[("face", "wall"), ("facing", "east"), ("powered", "false")],
+            ),
+            Some(Decoded::Lever { powered: false })
+        );
     }
 }

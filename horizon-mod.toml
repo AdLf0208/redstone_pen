@@ -12,7 +12,7 @@
 # inside the package. Local-only until the maintainer approves publishing (ARCHITECTURE.md §8).
 id = "redstonepen"
 name = "Redstone Pen"
-version = "0.2.27"
+version = "0.2.28"
 description = """A port of Redstone Pen for Horizon: the pen that draws thin redstone tracks on block
 faces, one track per block with one to four arms (a straight track, a corner, a T or a cross) and
 one power,
@@ -21,8 +21,9 @@ its input side to its output face at input minus two. Upstream's 24 wire segment
 are reduced to the two-or-three-arm net a block state can hold; the pen draws, extends, bends, widens
 and sneak-erases, an empty-hand click removes, a track costs one per step, a wire costs one, any
 other source seeds its full strength and a relay re-emits 15 on one output face. A basic gauge
-displays the strongest neighbouring signal in its power state 0..15. The control box and the
-custom renderers are not ported."""
+displays the strongest neighbouring signal in its power state 0..15. A basic lever cycles its
+powered state on an empty-hand right click and notifies its own and its connected block's
+neighbours. The control box, buttons, remote and custom renderers are not ported."""
 authors = ["Stefan Wilhelm (wile)", "AdLf0208"]
 # The content API: exact and checked. This package ships carried content beside its code, so the
 # capability is a real claim; it is also the one value the manifest schema has.

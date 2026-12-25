@@ -5,7 +5,7 @@
 #
 # Cargo's name and version are not the mod's identity: horizon-mod.toml is.
 name = "redstonepen"
-version = "0.2.27"
+version = "0.2.28"
 edition = "2024"
 license = "MIT"
 description = "Redstone Pen for Horizon: the pen, the multi-arm track, the four relays and the bridge relay"

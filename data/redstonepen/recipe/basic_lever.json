@@ -1,0 +1,11 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "ingredients": [
+    "minecraft:lever",
+    "minecraft:iron_nugget"
+  ],
+  "result": {
+    "id": "redstonepen:basic_lever",
+    "count": 1
+  }
+}

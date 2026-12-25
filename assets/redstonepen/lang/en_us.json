@@ -12,6 +12,8 @@
   "item.redstonepen.quill": "Redstone Quill",
   "block.redstonepen.bridge_relay": "Bridging Redstone Relay",
   "block.redstonepen.basic_gauge": "Basic Redstone Gauge",
+  "block.redstonepen.basic_lever": "Basic Lever",
+  "block.redstonepen.basic_lever.help": "Basically fits everywhere - hopefully.",
   "advancement.redstonepen.craft_redstonepen": "One pen to draw them all",
   "advancement.redstonepen.craft_redstonepen.desc": "Craft a Redstone Pen"
 }

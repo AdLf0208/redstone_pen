@@ -21,10 +21,12 @@ crafting table (`setblock` + `interact`), uses the harness's crafting grid
    `aspects.tool_repair`): a pen at damage 200 crafts with one redstone to
    damage 199 and with one redstone block to 191, and a pristine pen crafts
    nothing;
-6. taking a result puts it in the inventory and consumes the grid;
-7. negative controls: a stick + a feather matches no pen recipe, and a relay
+6. the basic lever (shapeless vanilla lever + iron nugget) -> one
+   `redstonepen:basic_lever`, its simplified plain shapeless recipe;
+7. taking a result puts it in the inventory and consumes the grid;
+8. negative controls: a stick + a feather matches no pen recipe, and a relay
    grid with a stick in the torch cell matches no relay recipe;
-8. the carried advancement files, read back with the game's own
+9. the carried advancement files, read back with the game's own
    `/advancement` command (a revoke succeeds only when the target was
    granted, and a done one is granted back): a fresh player reads all three
    as not done, the pen craft completes `craft_redstonepen` and the display
@@ -530,6 +532,50 @@ def main():
         if grid_left():
             failures.append(f"basic gauge: the grid was not consumed, still holds {grid_left()}")
 
+    # Upstream's basic_lever_recipe.json: lever + iron_nugget -> one basic lever.
+    # Its extended shapeless recipe adds only tooltip aspects, so the port
+    # carries it as plain minecraft:crafting_shapeless.
+    try:
+        run("close")
+    except SystemExit:
+        pass
+    wait(4)
+    run("setblock", str(x), str(y), str(z), "minecraft:air")
+    run("setblock", str(x), str(y), str(z), "minecraft:crafting_table")
+    wait(2)
+    run("command", f"tp @s {float(x) - 0.5} {y} {float(z) + 0.5}")
+    wait(3)
+    run("command", "clear @s")
+    run("command", "item replace entity @s hotbar.0 with minecraft:lever 1")
+    run("command", "item replace entity @s hotbar.1 with minecraft:iron_nugget 1")
+    wait(3)
+    run("interact", str(x), str(y), str(z))
+    wait(5)
+    place("minecraft:lever", "left", [GRID[0]])
+    place("minecraft:iron_nugget", "left", [GRID[1]])
+    if shot_dir:
+        reply = run("screenshot", os.path.join(shot_dir, "recipe-basic-lever.png"))
+        print(f"basic lever screenshot -> {json.dumps(reply)}", flush=True)
+    print(f"basic lever grid -> {json.dumps([s for s in slots() if s['slot'] in GRID])}", flush=True)
+    got = result()
+    print(f"basic lever -> {json.dumps(got)}", flush=True)
+    if not got or got.get("item") != "redstonepen:basic_lever" or got.get("count") != 1:
+        failures.append(f"basic lever: expected 1 redstonepen:basic_lever, got {got}")
+    else:
+        run("click-slot", str(RESULT))
+        wait(2)
+        free = next(
+            (s["slot"] for s in slots() if 9 <= s["slot"] < 36 and not s.get("item")),
+            None,
+        )
+        if free is not None:
+            run("click-slot", str(free))
+            wait(2)
+        if inv_counts().get("redstonepen:basic_lever", 0) < 1:
+            failures.append("basic lever: the result was not in the inventory after taking it")
+        if grid_left():
+            failures.append(f"basic lever: the grid was not consumed, still holds {grid_left()}")
+
     if failures:
         for failure in failures:
             print(f"FAIL: {failure}", file=sys.stderr)
@@ -540,6 +586,7 @@ def main():
         " relay->inverted->bistable->pulse->bridge chain craft in a crafting table"
         " (results taken, grid consumed), one dust repairs the pen by 1 and one"
         " redstone block by 9, a pristine pen repairs nothing, and the"
+        " the basic lever crafts from a vanilla lever and an iron nugget, and the"
         " wrong-ingredient controls stay empty"
     )
 

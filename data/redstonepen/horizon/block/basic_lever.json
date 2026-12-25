@@ -1,0 +1,16 @@
+{
+  "template": "minecraft:lever",
+  "properties": {
+    "hardness": 0.3,
+    "explosion_resistance": 0.0,
+    "light": 0,
+    "requires_tool": false,
+    "map_color": 28,
+    "sounds": "minecraft:iron_block"
+  },
+  "default_state": {
+    "face": "floor",
+    "facing": "north",
+    "powered": "false"
+  }
+}
